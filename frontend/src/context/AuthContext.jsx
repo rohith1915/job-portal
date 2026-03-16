@@ -1,0 +1,69 @@
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import api from '../utils/api';
+
+const AuthContext = createContext(null);
+
+export const AuthProvider = ({ children }) => {
+  const [user, setUser]       = useState(() => JSON.parse(localStorage.getItem('user') || 'null'));
+  const [loading, setLoading] = useState(true);
+
+  // Verify token on mount
+  useEffect(() => {
+    const verify = async () => {
+      const token = localStorage.getItem('token');
+      if (!token) { setLoading(false); return; }
+      try {
+        const { data } = await api.get('/auth/me');
+        setUser(data.user);
+        localStorage.setItem('user', JSON.stringify(data.user));
+      } catch {
+        logout();
+      } finally {
+        setLoading(false);
+      }
+    };
+    verify();
+  }, []);
+
+  const login = useCallback(async (email, password) => {
+    const { data } = await api.post('/auth/login', { email, password });
+    localStorage.setItem('token', data.token);
+    localStorage.setItem('user', JSON.stringify(data.user));
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const register = useCallback(async (name, email, password, role) => {
+    const { data } = await api.post('/auth/register', { name, email, password, role });
+    localStorage.setItem('token', data.token);
+    localStorage.setItem('user', JSON.stringify(data.user));
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const logout = useCallback(() => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    setUser(null);
+  }, []);
+
+  const updateUser = useCallback((updates) => {
+    setUser(prev => {
+      const updated = { ...prev, ...updates };
+      localStorage.setItem('user', JSON.stringify(updated));
+      return updated;
+    });
+  }, []);
+
+  return (
+    <AuthContext.Provider value={{ user, loading, login, register, logout, updateUser, isEmployer: user?.role === 'employer', isAdmin: user?.role === 'admin', isSeeker: user?.role === 'seeker' }}>
+      {children}
+    </AuthContext.Provider>
+  );
+};
+
+export const useAuth = () => {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
+  return ctx;
+};
